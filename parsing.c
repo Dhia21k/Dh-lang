@@ -29,6 +29,12 @@ void add_history(char* foo) {}
 static char* line;
 #endif
 
+// int num_leaves(mpc_ast_t* tree);
+// int num_branches(mpc_ast_t* tree);
+// void max_children(mpc_ast_t* tree, double* max);
+long eval(mpc_ast_t* t);
+long eval_op(long x, char* op, long y);
+
 int main(int argc, char* argv[]) {
 
 	// We'll do some parsing in here
@@ -39,9 +45,9 @@ int main(int argc, char* argv[]) {
 
 	mpca_lang(MPCA_LANG_DEFAULT,
 		" number : /-?[0-9]+(,[0-9]+)?/ ; "
-		" operator : '+' | '-' | '*' | '/' | '%' ; "
-		" exp :  <operator> <number>+ | '('<exp>')'; " 
-		" maths : /^/ <exp>+ /$/ ;",
+		" operator : '+' | '-' | '*' | '/' | '%' | \"min\" | \"max\" | '^' ; "
+		" exp :  <number> | '('<operator> <exp>+')'; " 
+		" maths : /^/ <operator> <exp>+ /$/ ;",
 		Number, Operator, Expression, Maths);
 	// 2 + 3 * (1 / 2)
 	// mpca_lang(MPCA_LANG_DEFAULT,
@@ -71,6 +77,7 @@ int main(int argc, char* argv[]) {
 		// We'll work with the command we're given
 		if (mpc_parse("<stdin>", line, Maths, &res)) {
 			mpc_ast_print(res.output);
+			printf("%li\n", eval(res.output));
 			mpc_ast_delete(res.output);
 		} else {
 			mpc_err_print(res.error);
@@ -83,4 +90,61 @@ int main(int argc, char* argv[]) {
 	mpc_cleanup(4, Number, Operator, Expression, Maths);
 
 	return 0;
+}
+
+// int num_leaves(mpc_ast_t* tree) {
+// 	if (tree->children_num == 0) return 1;
+// 	
+// 	int total = 0;
+// 	for (int i = 0; i < tree->children_num; i++) {
+// 		total += num_leaves(tree->children[i]);
+// 	}
+// 	return total;
+// }
+// 
+// int num_branches(mpc_ast_t* tree) {
+// 	if (tree->children_num == 0) return 0;
+// 	
+// 	int total = 0;
+// 	for (int i = 0; i < tree->children_num; i++) {
+// 		total += num_branches(tree->children[i]);
+// 	}
+// 	return 1 + total;
+// }
+// 
+// void max_children(mpc_ast_t* tree, double* max) {
+// 	for (int i = 0; i < tree->children_num; i++) {
+// 		max_children(tree->children[i], max);
+// 	}
+// 	*max = fmax(*max, (double) tree->children_num);
+// 	return;
+// }
+
+// I didn't make this one because I don't understand how does the parser
+// work internally, if I knew I guarentee that I'll work on it myself
+long eval(mpc_ast_t* t) {
+	if (strstr(t->tag, "number")) return atoi(t->contents);
+	
+	// This is because the operator is always the second child
+	char *op = t->children[1]->contents;
+	
+	long res = eval(t->children[2]);
+
+	for (int i = 3; strstr(t->children[i]->tag, "exp"); i++) {
+		res = eval_op(res, op, eval(t->children[i]));
+	}
+	return res;
+}
+
+/* Use operator string to see which operation to perform */
+long eval_op(long x, char* op, long y) {
+  if (strcmp(op, "+") == 0) { return x + y; }
+  if (strcmp(op, "-") == 0) { return x - y; }
+  if (strcmp(op, "*") == 0) { return x * y; }
+  if (strcmp(op, "/") == 0) { return x / y; }
+  if (strcmp(op, "%") == 0) { return x % y; }
+  if (strcmp(op, "^") == 0) { return (long) pow((float) x, (float) y); }
+  if (strcmp(op, "min") == 0) { return fmin((float) x, (float) y); }
+  if (strcmp(op, "max") == 0) { return fmax((float) x, (float) y); }
+  return 0;
 }
