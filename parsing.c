@@ -8,7 +8,7 @@
 // If we're using the porgram on a windows system
 static char line[2048];
 
-// Fake readline function
+// fake readline function
 char* readline(char* prompt) {
 	printf("%s", prompt);
 	fgets(line, 2048, stdin);
@@ -18,66 +18,63 @@ char* readline(char* prompt) {
 	return cpy;
 }
 
-// Fake add_history function
+// fake add_history function
 void add_history(char* foo) {}
 
 #else
-// Using the system on MAC or LINUX
+// using the system on mac or linux
 #include <editline/readline.h>
 #include <editline/history.h>
 
 static char* line;
 #endif
 
-// int num_leaves(mpc_ast_t* tree);
-// int num_branches(mpc_ast_t* tree);
-// void max_children(mpc_ast_t* tree, double* max);
-long eval(mpc_ast_t* t);
-long eval_op(long x, char* op, long y);
+typedef struct {
+	int type;
+	long num;
+	int err;
+} lval;
+
+enum { LVAL_NUM, LVAL_ERR };
+
+enum { LERR_DIV_ZERO, LERR_BAD_OP, LERR_BAD_NUM };
+
+lval eval(mpc_ast_t* t);
+lval eval_op(lval x, char* op, lval y);
+lval lval_num(long x);
+lval lval_err(int x);
+void lval_print(lval v);
+void lval_println(lval v);
 
 int main(int argc, char* argv[]) {
 
-	// We'll do some parsing in here
-	mpc_parser_t* Number = mpc_new("number");
-	mpc_parser_t* Operator = mpc_new("operator");
-	mpc_parser_t* Expression = mpc_new("exp");
-	mpc_parser_t* Maths = mpc_new("maths");
+	mpc_parser_t* number = mpc_new("number");
+	mpc_parser_t* operator = mpc_new("operator");
+	mpc_parser_t* expression = mpc_new("exp");
+	mpc_parser_t* maths = mpc_new("maths");
 
 	mpca_lang(MPCA_LANG_DEFAULT,
 		" number : /-?[0-9]+(,[0-9]+)?/ ; "
 		" operator : '+' | '-' | '*' | '/' | '%' | \"min\" | \"max\" | '^' ; "
 		" exp :  <number> | '('<operator> <exp>+')'; " 
 		" maths : /^/ <operator> <exp>+ /$/ ;",
-		Number, Operator, Expression, Maths);
-	// 2 + 3 * (1 / 2)
-	// mpca_lang(MPCA_LANG_DEFAULT,
-	// 	" number : /-?[0-9]+(,[0-9]+)?/ ; "
-	// 	" operator : '+' | '-' | '*' | '/' | '%' ; "
-	// 	" exp : <number> (<operator> <number>)* | '('<exp>')' ; " 
-	// 	" maths : /^/ <exp> (<operator> <exp>)* /$/ ;",
-	// 	Number, Operator, Expression, Maths);
-	// ^ "res"?p[io]te? $
-	// This was wrong, and what I could've done was:
-	// ^(respite|p[io]t)$ for easier work
-	// exp : <number> | ( <maths> )
-	// maths : /^/ <exp> <operator> <exp>
-
-
-	puts("Dh-lang version 0.0.0.1");
-	puts("Press Ctrl-c to quit");
+		number, operator, expression, maths);
+	
+	puts("dh-lang version 0.0.0.1");
+	puts("press ctrl-c to quit");
 	puts(" ");
 	mpc_result_t res;
 	while(true) {
-		line = readline("Dh> ");	
+		line = readline("dh> ");	
 
 		if (line) {
 			add_history(line);
 		}
 
-		// We'll work with the command we're given
-		if (mpc_parse("<stdin>", line, Maths, &res)) {
+		// we'll work with the command we're given
+		if (mpc_parse("<stdin>", line, maths, &res)) {
 			mpc_ast_print(res.output);
-			printf("%li\n", eval(res.output));
+			lval_println(eval(res.output));
 			mpc_ast_delete(res.output);
 		} else {
 			mpc_err_print(res.error);
@@ -86,49 +83,23 @@ int main(int argc, char* argv[]) {
 
 		free(line);
 	}
-	// Cleaning up the parsers we used before quiting
-	mpc_cleanup(4, Number, Operator, Expression, Maths);
+	// cleaning up the parsers we used before quiting
+	mpc_cleanup(4, number, operator, expression, maths);
 
 	return 0;
 }
 
-// int num_leaves(mpc_ast_t* tree) {
-// 	if (tree->children_num == 0) return 1;
-// 	
-// 	int total = 0;
-// 	for (int i = 0; i < tree->children_num; i++) {
-// 		total += num_leaves(tree->children[i]);
-// 	}
-// 	return total;
-// }
-// 
-// int num_branches(mpc_ast_t* tree) {
-// 	if (tree->children_num == 0) return 0;
-// 	
-// 	int total = 0;
-// 	for (int i = 0; i < tree->children_num; i++) {
-// 		total += num_branches(tree->children[i]);
-// 	}
-// 	return 1 + total;
-// }
-// 
-// void max_children(mpc_ast_t* tree, double* max) {
-// 	for (int i = 0; i < tree->children_num; i++) {
-// 		max_children(tree->children[i], max);
-// 	}
-// 	*max = fmax(*max, (double) tree->children_num);
-// 	return;
-// }
-
-// I didn't make this one because I don't understand how does the parser
-// work internally, if I knew I guarentee that I'll work on it myself
-long eval(mpc_ast_t* t) {
-	if (strstr(t->tag, "number")) return atoi(t->contents);
+lval eval(mpc_ast_t* t) {
+	if (strstr(t->tag, "number")) {
+		errno = 0;
+		long x = strtol(t->contents, NULL, 10);
+		return errno != ERANGE ? lval_num(x) : lval_err(LERR_BAD_NUM);
+	}
 	
-	// This is because the operator is always the second child
+	// this is because the operator is always the second child
 	char *op = t->children[1]->contents;
 	
-	long res = eval(t->children[2]);
+	lval res = eval(t->children[2]);
 
 	for (int i = 3; strstr(t->children[i]->tag, "exp"); i++) {
 		res = eval_op(res, op, eval(t->children[i]));
@@ -136,15 +107,52 @@ long eval(mpc_ast_t* t) {
 	return res;
 }
 
-/* Use operator string to see which operation to perform */
-long eval_op(long x, char* op, long y) {
-  if (strcmp(op, "+") == 0) { return x + y; }
-  if (strcmp(op, "-") == 0) { return x - y; }
-  if (strcmp(op, "*") == 0) { return x * y; }
-  if (strcmp(op, "/") == 0) { return x / y; }
-  if (strcmp(op, "%") == 0) { return x % y; }
-  if (strcmp(op, "^") == 0) { return (long) pow((float) x, (float) y); }
-  if (strcmp(op, "min") == 0) { return fmin((float) x, (float) y); }
-  if (strcmp(op, "max") == 0) { return fmax((float) x, (float) y); }
-  return 0;
+lval eval_op(lval x, char* op, lval y) {
+
+	if (x.type == LVAL_ERR) return x;
+	if (y.type == LVAL_ERR) return y;
+
+	if (strcmp(op, "+") == 0) { return lval_num(x.num + y.num); }
+	if (strcmp(op, "-") == 0) { return lval_num(x.num - y.num); }
+	if (strcmp(op, "*") == 0) { return lval_num(x.num * y.num); }
+	if (strcmp(op, "/") == 0) {
+		if (y.num == 0) return lval_err(LERR_DIV_ZERO);
+
+		return lval_num(x.num / y.num);
+	}
+	return lval_err(LERR_BAD_OP);
 }
+
+lval lval_num(long x) {
+	lval v;
+	v.type = LVAL_NUM;
+	v.num = x;
+	return v;
+}
+
+lval lval_err(int x) {
+	lval v;
+	v.type = LVAL_ERR;
+	v.err = x;
+	return v;
+}
+
+void lval_print(lval v) {
+	switch (v.type) {
+		case LVAL_NUM: printf("%li", v.num); break;
+		case LVAL_ERR:
+			       if (v.err == LERR_DIV_ZERO) {
+				       printf("Error: Division By Zero!");
+			       } else if (v.err == LERR_BAD_OP) {
+				       printf("Error: Uknown operator!");
+			       } else if (v.err == LERR_BAD_NUM) {
+				       printf("Error: Operand too Large!");
+			       } else {
+				       printf("Uknown Error!");
+			       }
+			       break;
+	}
+}
+
+void lval_println(lval v) { lval_print(v); putchar('\n'); }
+			        
